@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lostbot</title>
+<style>
+  body { margin: 0; background: #0c0f12; color: #ece8e1; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  p { color: #8f8a82; margin: 4px 0 16px; }
+  canvas { display: block; width: 100%; aspect-ratio: 3 / 2; cursor: crosshair; touch-action: manipulation; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  button { padding: 8px 14px; font: inherit; color: inherit; background: #15171a; border: 1px solid #5a5e64; border-radius: 4px; cursor: pointer; }
+  #stats { color: #8f8a82; margin-left: 8px; font-variant-numeric: tabular-nums; }
+</style>
+<main>
+  <h1>lostbot</h1>
+  <p id="note">A robot with a map, but no idea where on it. Each dot is a guess. Click the floor to move the robot without telling it.</p>
+  <canvas id="view" width="960" height="640" role="img" aria-label="A robot finding its position in a floor plan with a cloud of particles"></canvas>
+  <div class="bar">
+    <button id="play">Pause</button>
+    <button id="kidnap">Kidnap</button>
+    <button id="lost">Start lost</button>
+    <span id="stats"></span>
+  </div>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("view");
+  try {
+    const response = await fetch("lostbot.wasm");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+    const demo = instance.exports;
+    demo.init(Math.random() * 2 ** 32);
+    const width = (canvas.width = demo.width());
+    const height = (canvas.height = demo.height());
+    const context = canvas.getContext("2d");
+
+    const draw = () => {
+      const bytes = new Uint8ClampedArray(demo.memory.buffer, demo.frame_ptr(), width * height * 4);
+      context.putImageData(new ImageData(bytes, width, height), 0, 0);
+      const state = demo.stat(2) ? "converged" : "searching";
+      $("stats").textContent = `${state}, error ${demo.stat(0).toFixed(2)} m, ${demo.stat(1)} particles`;
+    };
+
+    // Tick at 60 Hz whatever the display's refresh rate.
+    let playing = false;
+    let pending = 0;
+    let last = 0;
+    let owed = 0;
+    const frame = (now) => {
+      owed = Math.min(owed + Math.max(now - last, 0) * 0.06, 4);
+      last = now;
+      for (; owed >= 1; owed--) demo.tick();
+      draw();
+      pending = requestAnimationFrame(frame);
+    };
+    const play = (on) => {
+      if (on && !playing) {
+        last = performance.now();
+        pending = requestAnimationFrame(frame);
+      }
+      if (!on) cancelAnimationFrame(pending);
+      playing = on;
+      $("play").textContent = on ? "Pause" : "Play";
+    };
+
+    $("play").addEventListener("click", () => play(!playing));
+    // Kidnapping or starting over while paused also resumes, to show the result.
+    const act = (id) => {
+      demo.action(id);
+      play(true);
+    };
+    $("kidnap").addEventListener("click", () => act(0));
+    $("lost").addEventListener("click", () => act(1));
+    canvas.addEventListener("click", (event) => {
+      const box = canvas.getBoundingClientRect();
+      const x = ((event.clientX - box.left) / box.width) * width;
+      const y = ((event.clientY - box.top) / box.height) * height;
+      demo.pointer(x, y, 1);
+      demo.pointer(x, y, 0);
+      play(true);
+    });
+
+    draw();
+    play(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch (error) {
+    $("note").textContent =
+      `Could not load lostbot.wasm (${error.message}). Build it and serve this folder over HTTP; see the README.`;
+  }
+</script>
+</html>
