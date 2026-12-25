@@ -1,0 +1,30 @@
+[package]
+name = "lostbot"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+description = "Monte Carlo localization from scratch: a lost robot, a known map and a cloud of guesses."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Not just "lostbot": on wasm the binary and the library would both be written
+# to lostbot.wasm.
+[[bin]]
+name = "lostbot-cli"
+path = "src/main.rs"
+
+[dependencies]
+
+# The tests simulate minutes of driving and render thousands of frames.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
